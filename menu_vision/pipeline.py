@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import List
 
-from .image_generator import GenerationConfig, ImageGenerator
+from .image_generator import ChatGPTImageGenerator, GenerationConfig
 from .menu_parser import MenuItem, MenuParser
 from .ocr import MenuOCR
 
@@ -26,14 +26,13 @@ class MenuIllustrationPipeline:
         self,
         ocr: MenuOCR | None = None,
         parser: MenuParser | None = None,
-        image_generator: ImageGenerator | None = None,
+        image_generator: ChatGPTImageGenerator | None = None,
     ) -> None:
         self.ocr = ocr or MenuOCR()
         self.parser = parser or MenuParser()
-        if image_generator is not None:
-            self.image_generator = image_generator
-        else:
-            raise ValueError("image_generator must be provided")
+        self.image_generator = image_generator or ChatGPTImageGenerator(
+            GenerationConfig(output_dir=Path("generated_images"))
+        )
 
     def run(self, image_path: Path | str) -> PipelineResult:
         """Execute the OCR, parsing, and image generation pipeline."""
@@ -49,5 +48,5 @@ class MenuIllustrationPipeline:
         """Construct a pipeline using the default components."""
 
         output_path = Path(output_dir)
-        generator = ImageGenerator(GenerationConfig(output_dir=output_path))
+        generator = ChatGPTImageGenerator(GenerationConfig(output_dir=output_path))
         return cls(image_generator=generator)

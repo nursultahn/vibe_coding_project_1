@@ -1,67 +1,70 @@
-"""Image generation utilities."""
+"""Image generation via the ChatGPT Images API."""
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
-from PIL import Image, ImageDraw, ImageFont
+from openai import OpenAI
 from slugify import slugify
 
 
-@dataclass
+@dataclass(slots=True)
 class GenerationConfig:
-    """Configuration for illustrative image generation."""
+    """Configuration for ChatGPT image generation."""
 
-    output_dir: Path
-    image_size: tuple[int, int] = (512, 512)
-    background_color: str = "#f4f1de"
-    text_color: str = "#3d405b"
+    output_dir: Path | str
+    model: str = "gpt-image-1"
+    size: str = "1024x1024"
+    quality: str = "standard"
+
+    def ensure_output_dir(self) -> None:
+        """Ensure the target directory exists."""
+
+        if not isinstance(self.output_dir, Path):
+            self.output_dir = Path(self.output_dir)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
 
 
-class ImageGenerator:
-    """Create illustrative placeholder images for menu items.
+class ChatGPTImageGenerator:
+    """Generate menu illustrations using the ChatGPT Images API.
 
-    This class is intentionally lightweight so it can run without access to
-    heavyweight diffusion models inside the evaluation environment. Swap the
-    :meth:`generate` method with calls to a real image generation API if
-    desired.
+    The generator relies on the :mod:`openai` Python SDK and expects the
+    ``OPENAI_API_KEY`` environment variable to be configured. Each prompt is sent
+    to the ``images.generate`` endpoint and the resulting base64 encoded payload
+    is decoded to a PNG image on disk.
     """
 
-    def __init__(self, config: GenerationConfig) -> None:
+    def __init__(self, config: GenerationConfig, client: OpenAI | None = None) -> None:
         self.config = config
-        self.config.output_dir.mkdir(parents=True, exist_ok=True)
+        self.client = client or OpenAI()
+        self.config.ensure_output_dir()
 
     def generate(self, prompts: Sequence[str] | Iterable[str]) -> list[Path]:
-        """Generate illustrative images for prompts."""
+        """Generate illustrative images for the provided prompts."""
 
         generated_paths: list[Path] = []
         for prompt in prompts:
-            path = self._create_placeholder(prompt)
+            path = self._generate_single(prompt)
             generated_paths.append(path)
         return generated_paths
 
-    def _create_placeholder(self, prompt: str) -> Path:
-        """Create a placeholder image containing the prompt text."""
+    def _generate_single(self, prompt: str) -> Path:
+        """Generate a single image for ``prompt``."""
 
-        width, height = self.config.image_size
-        image = Image.new("RGB", (width, height), color=self.config.background_color)
-        draw = ImageDraw.Draw(image)
-
-        try:  # pragma: no cover - optional font support
-            font = ImageFont.truetype("DejaVuSans.ttf", size=24)
-        except OSError:  # pragma: no cover - fallback font
-            font = ImageFont.load_default()
-
-        text = prompt[:120]
-        text_box = draw.multiline_textbbox((0, 0), text, font=font)
-        text_width = text_box[2] - text_box[0]
-        text_height = text_box[3] - text_box[1]
-        position = ((width - text_width) / 2, (height - text_height) / 2)
-        draw.multiline_text(position, text, fill=self.config.text_color, font=font, align="center")
+        response = self.client.images.generate(
+            model=self.config.model,
+            prompt=prompt,
+            size=self.config.size,
+            quality=self.config.quality,
+            response_format="b64_json",
+        )
+        image_base64 = response.data[0].b64_json
+        image_bytes = base64.b64decode(image_base64)
 
         filename = f"{slugify(prompt) or 'menu-item'}.png"
-        output_path = self.config.output_dir / filename
-        image.save(output_path)
-        return output_path
+        path = self.config.output_dir / filename
+        path.write_bytes(image_bytes)
+        return path
